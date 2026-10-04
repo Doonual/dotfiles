@@ -45,6 +45,7 @@ vim.api.nvim_create_autocmd({ "BufEnter", "FileType" }, {
 --vim.g.loaded_netrw = 1
 --vim.g.loaded_netrwPlugin = 1
 
+
 vim.deprecate = function()
 	-- Dodgy
 end
@@ -76,6 +77,65 @@ vim.api.nvim_create_autocmd('FileType', {
 vim.g.mapleader = ' '
 vim.g.maplocalleader = ' '
 
+
+-- Plugin for running code
+local runner = { win = nil, buf = nil }
+
+-- rightmost non-floating window (lowest one if several share that column)
+local function rightmost_win()
+  local best, best_col, best_row = nil, -1, -1
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.api.nvim_win_get_config(w).relative == "" then
+      local pos = vim.api.nvim_win_get_position(w)
+      if pos[2] > best_col or (pos[2] == best_col and pos[1] > best_row) then
+        best, best_row, best_col = w, pos[1], pos[2]
+      end
+    end
+  end
+  return best
+end
+
+vim.keymap.set("n", "<leader>rr", function()
+  local root = vim.fs.root(0, { "run_project.sh" })
+  if not root then
+    vim.notify("No run_project.sh found above this file", vim.log.levels.WARN)
+    return
+  end
+
+  local origin = vim.api.nvim_get_current_win()
+
+  -- reuse the output window if it still exists, otherwise create it
+  if runner.win and vim.api.nvim_win_is_valid(runner.win) then
+    vim.api.nvim_set_current_win(runner.win)
+  else
+    vim.api.nvim_set_current_win(rightmost_win())
+    vim.cmd("belowright split")
+    vim.cmd("resize 12") -- uncomment to set a fixed height
+    runner.win = vim.api.nvim_get_current_win()
+  end
+
+  -- swap in a fresh buffer, then kill the old terminal (and its job)
+  local old = runner.buf
+  vim.cmd("enew")
+  if old and vim.api.nvim_buf_is_valid(old) then
+    vim.api.nvim_buf_delete(old, { force = true })
+  end
+
+  local cmd = { "sh", "./run_project.sh" }
+  if vim.fn.has("nvim-0.11") == 1 then
+    vim.fn.jobstart(cmd, { cwd = root, term = true })
+  else
+    vim.fn.termopen(cmd, { cwd = root })
+  end
+  runner.buf = vim.api.nvim_get_current_buf()
+
+  vim.cmd("normal! G") -- follow the output
+  vim.api.nvim_set_current_win(origin)
+end, { desc = "Run project script" })
+
+
+
+
 -- Set to true if you have a Nerd Font installed and selected in the terminal
 vim.g.have_nerd_font = true
 
@@ -84,7 +144,7 @@ vim.g.have_nerd_font = true
 vim.opt.number = true
 
 -- You can also add relative line numbers, to help with jumping. Experiment for yourself to see if you like it!
---vim.opt.relativenumber = true
+vim.opt.relativenumber = true
 
 -- Enable mouse mode, can be useful for resizing splits for example!
 vim.opt.mouse = 'a'
@@ -332,7 +392,6 @@ local plugins = {
 	{
 		"nvzone/menu",
 		config = function()
-			print("Hi")
 			vim.keymap.set("n", "<C-t>", function()
 				require("menu").open("default")
 			end, {})
@@ -517,37 +576,58 @@ local plugins = {
 			})
 		end
 	},
-	{
-		"CRAG666/code_runner.nvim",
-		config = function()
-			require('code_runner').setup({
-				filetype = {
-					java = {
-						"cd $dir &&",
-						"javac $fileName &&",
-						"java $fileNameWithoutExt"
-					},
-					python = "python3 -u",
-					typescript = "deno run",
-					rust = {
-						"cd $dir &&",
-						"cargo run --release"
-						-- "rustc $fileName &&",
-						-- "$dir/$fileNameWithoutExt"
-					},
-					c = "cd $dir && gcc $fileName -o /tmp/$fileNameWithoutExt && /tmp/$fileNameWithoutExt",
-				},
-			})
-
-			vim.keymap.set('n', '<leader>rr', ':RunCode<CR>', { noremap = true, silent = false })
-			vim.keymap.set('n', '<leader>rf', ':RunFile<CR>', { noremap = true, silent = false })
-			vim.keymap.set('n', '<leader>rft', ':RunFile tab<CR>', { noremap = true, silent = false })
-			vim.keymap.set('n', '<leader>rp', ':RunProject<CR>', { noremap = true, silent = false })
-			vim.keymap.set('n', '<leader>rc', ':RunClose<CR>', { noremap = true, silent = false })
-			vim.keymap.set('n', '<leader>crf', ':CRFiletype<CR>', { noremap = true, silent = false })
-			vim.keymap.set('n', '<leader>crp', ':CRProjects<CR>', { noremap = true, silent = false })
-		end,
-	},
+	--{
+		--"CRAG666/code_runner.nvim",
+		--config = function()
+			--local run = [[r="$dir"; while [ "$r" != "/" ] && [ ! -f "$r/run_project.sh" ]; do r=$(dirname "$r"); done; cd "$r" && sh ./run_project.sh]]
+--
+			--local fts = { "rust", "python", "lua", "c", "cpp", "go", "javascript", "typescript", "sh", "java" }
+			--local filetype = {}
+			--for _, ft in ipairs(fts) do filetype[ft] = run end
+--
+			--require("code_runner").setup({ mode = "term", filetype = filetype })
+			----require('code_runner').setup({
+				----term = {
+					----position = "belowright",
+				----},
+				----filetype = {
+					----java = {
+						----"cd $dir &&",
+						----"javac $fileName &&",
+						----"java $fileNameWithoutExt"
+					----},
+					----python = "python3 -u",
+					----typescript = "deno run",
+					------rust = {
+						------"cd $dir &&",
+						------"./run_command.sh"
+						--------"cargo run --release"
+						-------- "rustc $fileName &&",
+						-------- "$dir/$fileNameWithoutExt"
+					------},
+					----rust = [[
+						----r="$dir"
+						----while [ "$r" != "/" ] && [ ! -f "$r/run_project.sh" ]; do r=$(dirname "$r"); done
+						----if [ -f "$r/run_project.sh" ]; then
+							----cd "$r" && sh ./run_project.sh
+						----else
+							----echo "Missing run_project.sh in project root"
+							----echo "Make sure to make it executable with chmod +x run_project.sh"
+						----fi
+					----]],
+					----c = "cd $dir && gcc $fileName -o /tmp/$fileNameWithoutExt && /tmp/$fileNameWithoutExt",
+				----},
+			----})
+--
+			--vim.keymap.set('n', '<leader>rr', ':RunCode<CR>', { noremap = true, silent = false })
+			--vim.keymap.set('n', '<leader>rf', ':RunFile<CR>', { noremap = true, silent = false })
+			--vim.keymap.set('n', '<leader>rft', ':RunFile tab<CR>', { noremap = true, silent = false })
+			--vim.keymap.set('n', '<leader>rp', ':RunProject<CR>', { noremap = true, silent = false })
+			--vim.keymap.set('n', '<leader>rc', ':RunClose<CR>', { noremap = true, silent = false })
+			--vim.keymap.set('n', '<leader>crf', ':CRFiletype<CR>', { noremap = true, silent = false })
+			--vim.keymap.set('n', '<leader>crp', ':CRProjects<CR>', { noremap = true, silent = false })
+		--end,
+	--},
 
 }
 

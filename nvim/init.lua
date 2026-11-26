@@ -29,6 +29,8 @@
 #################################
 --]]
 
+
+
 -- Fuck vim's shit default indentation off forever
 -- Replace it with my own correct indentation
 vim.api.nvim_create_autocmd({ "BufEnter", "FileType" }, {
@@ -70,6 +72,22 @@ vim.api.nvim_create_autocmd('FileType', {
 		require("plugins/indentation_fixer").load(indent_expr, outdent_expr)
 	end,
 })
+
+vim.api.nvim_create_autocmd('FileType', {
+	pattern = { "nix" },
+	callback = function()
+		-- local indent_expr = { "{$", "%[$", "%($" , "%let$"}
+		-- local outdent_expr = { "^#*%s*%};*", "^#*%s*%];*", "^#*%s*%);*", "^#*%s*in" }
+
+		local indent_expr = { "{%s*$", "{%s*#", "%[%s*$", "%[%s*#", "%(%s*$", "%(%s*#", "let%s*$", "let%s*#" }
+		local outdent_expr = { "^#*%s*}", "^#*%s*%]", "^#*%s*%)", "^#*%s*in" }
+
+		require("plugins/indentation_fixer").load(indent_expr, outdent_expr)
+	end,
+})
+
+
+
 
 -- Set <space> as the leader key
 -- See `:help mapleader`
@@ -231,6 +249,7 @@ vim.keymap.set('n', '<C-l>', '<C-w><C-l>', { desc = 'Move focus to the right win
 vim.keymap.set('n', '<C-j>', '<C-w><C-j>', { desc = 'Move focus to the lower window' })
 vim.keymap.set('n', '<C-k>', '<C-w><C-k>', { desc = 'Move focus to the upper window' })
 
+
 -- NOTE: Some terminals have colliding keymaps or are not able to send distinct keycodes
 -- vim.keymap.set("n", "<C-S-h>", "<C-w>H", { desc = "Move window to the left" })
 -- vim.keymap.set("n", "<C-S-l>", "<C-w>L", { desc = "Move window to the right" })
@@ -256,7 +275,7 @@ vim.api.nvim_create_autocmd('TextYankPost', {
 
 
 -- LSP Explanation
--- An LSP Server is the actual executable that analyzes your code.
+-- A language server is the actual executable that analyzes your code.
 -- For rust that is rust-analyzer
 -- For c++ it is clangd or ccls
 -- For Lua that is lua-ls
@@ -269,6 +288,9 @@ vim.api.nvim_create_autocmd('TextYankPost', {
 -- Rust LSP
 -- Configure neovim's builtin LSP Client to start rust-analyzer
 -- If you're on ArchLinux, make sure you have the rustup and rust-analyzer packages installed
+
+vim.lsp.config("*", { capabilities = capabilities })
+
 vim.lsp.config("rust_analyzer", {
 	cmd = { "rust-analyzer" },
 	filetypes = { "rs", "rust" }
@@ -307,6 +329,30 @@ vim.diagnostic.config({
 	},
 })
 
+
+
+
+vim.lsp.config("nixd", {
+	settings = {
+		nixd = {
+			nixpkgs = {
+				expr = "import <nixpkgs> { }",
+			},
+			formatting = {
+				command = { "nixfmt" }, -- or remove if you don't format with it
+			},
+			options = {
+				nixos = {
+					expr = '(import <nixpkgs/nixos> { configuration = /etc/nixos/configuration.nix; }).options',
+				},
+				home_manager = {
+					expr = '(import <nixpkgs/nixos> { configuration = /etc/nixos/configuration.nix; }).options.home-manager.users.type.getSubOptions []',
+				},
+			},
+		},
+	},
+})
+vim.lsp.enable("nixd")
 
 
 -- ###########################
@@ -676,3 +722,15 @@ vim.cmd([[
 	set signcolumn=yes
 	autocmd CursorHold * lua vim.diagnostic.open_float(nil, { focusable = false })
 ]])
+
+
+
+
+vim.keymap.set('i', '<C-g>', function()
+	local params = vim.lsp.util.make_position_params(0, 'utf-16')
+	vim.lsp.buf_request(0, 'textDocument/completion', params, function(_, res)
+		local items = res and (res.items or res) or {}
+		vim.print(#items .. ' items')
+		vim.print(vim.tbl_map(function(i) return i.label end, items))
+	end)
+end)
